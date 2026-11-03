@@ -226,7 +226,7 @@ header{gap:1rem}
   <div class="brand"><i class="ti ti-bolt"></i><span>Portal de Análise de Faturamento</span></div>
   <div class="hdr-right">
     <button class="base-pill" id="basePill" onclick="goTab('base')" title="Base Controle_GdE"></button>
-    <span class="vbadge" id="vbadge" title="Versão do portal">v3.18 · 28/10/26</span>
+    <span class="vbadge" id="vbadge" title="Versão do portal">v3.19 · 28/10/26</span>
   </div>
 </header>
 <nav class="tabs" aria-label="Seções do portal"><div class="tabs-in" role="tablist">
@@ -481,7 +481,7 @@ header{gap:1rem}
   </div>
 </main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<footer>Portal de Análise de Faturamento · v3.18 (28/10/2026) · dados lidos do Controle_GdE</footer>
+<footer>Portal de Análise de Faturamento · v3.19 (28/10/2026) · dados lidos do Controle_GdE</footer>
 <script>
 // UFVs cuja concessionária (Equatorial GO) reporta IJ com defasagem de 1 mês
 // Usina com IJ defasada: concessionária "Equatorial GO" na coluna Concessionária do Controle_GdE;
@@ -1755,7 +1755,7 @@ function applyFilter(type,btn){
 //  BASE CONTROLE_GdE — leitura direta do arquivo (G:, GitHub ou envio)
 // ═════════════════════════════════════════════════════════════════════
 // Versão do portal (aparece no cabeçalho e no rodapé, para conferir qual arquivo está publicado)
-const PORTAL_VERSAO='v3.18 · 28/10/26';
+const PORTAL_VERSAO='v3.19 · 28/10/26';
 const CAMINHO_PADRAO='G:\\Drives compartilhados\\GESTAO DE ENERGIA\\1) Gestão de Energia\\4. Relatórios\\Controle_GdE.xlsx';
 const GITHUB_PADRAO='https://raw.githubusercontent.com/lucasbergamasco-gdsun/Faturamentos-GDSUN/main/analises/Controle_GdE.xlsx';
 const LS_KEY='gdsun.config.v1';
@@ -3303,12 +3303,14 @@ function rtLer(wb,fileName){
       const cSug=cab.findIndex(x=>x.includes('sugerid'));
       const mesesCol=rows[h].map((v,i)=>({i,ym:rtMesCab(v)})).filter(x=>x.ym).sort((a,b)=>a.ym<b.ym?-1:1);
       if(mesesCol.length<3)continue;
-      const ucs=[];
+      const ucs=[],invalidos=[];
       for(let r=h+1;r<rows.length;r++){
         const row=rows[r],inst=String(row[cInst]??'').trim();
         if(!inst||!/\d{5,}/.test(inst.replace(/\D/g,'')))continue;
+        // mês vazio ou com texto (ex.: "x") = sem dado: fica fora da média/mediana (igual ao Excel); zero digitado vale zero
+        mesesCol.forEach((m,k)=>{const v=row[m.i];if(v!==''&&v!=null&&rtNum(v)==null)invalidos.push({inst:inst.replace(/\.0+$/,''),mes:mesesCol[k].ym,valor:String(v)})});
         ucs.push({linha:r,inst:inst.replace(/\.0+$/,''),antiga:cAnt>=0?String(row[cAnt]??'').trim().replace(/\.0+$/,''):'',
-          cons:mesesCol.map(m=>rtNum(row[m.i])??0),atual:rtNum(row[cAt])??0,saldo:rtNum(row[cSal])??0,sug:cSug>=0?rtNum(row[cSug]):null});
+          cons:mesesCol.map(m=>rtNum(row[m.i])),atual:rtNum(row[cAt])??0,saldo:rtNum(row[cSal])??0,sug:cSug>=0?rtNum(row[cSug]):null});
       }
       if(!ucs.length)continue;
       // unidade do rateio: soma ≈ 100 (%) ou ≈ 1 (fração)
@@ -3318,7 +3320,7 @@ function rtLer(wb,fileName){
       const cProp=cab.findIndex(x=>x.includes('rateio proposto gdsun'));
       const ultimaCol=cProp>0?cProp-1:Math.max(...rows[h].map((v,i)=>String(v).trim()?i:-1));
       return {sheet:sn,headerRow:h,ultimaCol,meses:mesesCol.map(m=>m.ym),
-        cols:{inst:cInst,atual:cAt,saldo:cSal,sug:cSug,meses:mesesCol.map(m=>m.i)},ucs,temSug:cSug>=0,fileName};
+        cols:{inst:cInst,atual:cAt,saldo:cSal,sug:cSug,meses:mesesCol.map(m=>m.i)},ucs,invalidos,temSug:cSug>=0,fileName};
     }
   }
   return null;
@@ -3364,9 +3366,12 @@ function rtCreditos(recs,ufv,ultimoMes,n=12,peso=1){
     saldoBase:por[ultimoMes]&&por[ultimoMes].saldo!=null?por[ultimoMes].saldo*1000:null,consBase:por[ultimoMes]&&por[ultimoMes].consumo!=null?por[ultimoMes].consumo*1000:null,
     cliente:ult?ult.cliente:null,mod:ult?ult.mod:null};
 }
+// Consumo de referência da UC: média dos meses (padrão) ou mediana — definido em u.ref pela tela
+const rtMedia=a=>{const b=a.filter(v=>v!=null);return b.length?b.reduce((s,v)=>s+v,0)/b.length:0};
+const rtRef=u=>u.ref!=null?u.ref:rtMedia(u.cons);
 // ── Simulação mês a mês: saldo nunca negativo; o que faltar é energia não compensada ──
 function rtSimular(ucs,pcts,G,TM,LAG){
-  const n=ucs.length,T=G.length,dbar=ucs.map(u=>Math.max(0,rtMediana(u.cons)-TM));
+  const n=ucs.length,T=G.length,dbar=ucs.map(u=>Math.max(0,rtRef(u)-TM));
   let s=ucs.map(u=>Math.max(0,u.saldo));const hist=[];let faltaAntes=0,faltaDepois=0;
   for(let t=0;t<T;t++){
     const ns=new Array(n);
@@ -3386,12 +3391,12 @@ function rtIndicadores(sim,pcts,LAG){
     saldoMeio:meio.reduce((s,v)=>s+v,0),saldoFim:hist[T-1].reduce((s,v)=>s+v,0)};
 }
 // ── Proposta GDSUN — em etapas que viram fórmulas na planilha exportada (mesmo resultado na tela e no Excel) ──
-// 1) d = MAX(0; mediana do consumo − taxa mínima)            2) base = saldo quando a nova lista vale (mês a mês, sem negativo) − meses restantes·d
+// 1) d = MAX(0; consumo de referência (média ou mediana) − taxa mínima)            2) base = saldo quando a nova lista vale (mês a mês, sem negativo) − meses restantes·d
 // 3) m = (Σ base + créditos da nova lista) ÷ Σ d, só UCs ativas; sai quem tem m·d ≤ base; repete (8 rodadas)
 // 4) p = (m·d − base) ÷ créditos da nova lista               5) segurança: rateio mínimo p/ o saldo não ficar negativo; normaliza p/ somar 100%
 // 6) arredonda em 2 casas; a diferença para 100% vai para a maior UC
 function rtPropor(ucs,G,TM,LAG,RODADAS=8){
-  const n=ucs.length,T=G.length,med=ucs.map(u=>rtMediana(u.cons)),d=med.map(v=>Math.max(0,v-TM));
+  const n=ucs.length,T=G.length,med=ucs.map(u=>rtRef(u)),d=med.map(v=>Math.max(0,v-TM));
   const Gold=[],Gnew=[];let a=0,b=0;for(let t=0;t<T;t++){if(t<LAG)a+=G[t];else b+=G[t];Gold.push(a);Gnew.push(b)}
   const GN=Gnew[T-1],GO=Gold[T-1];
   // saldo de cada UC quando a nova lista passa a valer: meses com o rateio atual, mês a mês, sem ficar negativo
@@ -3423,12 +3428,17 @@ function rtPropor(ucs,G,TM,LAG,RODADAS=8){
 // Observação por UC (saldo só pode ser redistribuído de UC desativada)
 function rtObservacao(u,prop,dbar){
   const cob=dbar>0?Math.max(0,u.saldo)/dbar:null,f=v=>v.toLocaleString('pt-BR',{maximumFractionDigits:1});
-  if(dbar<=0)return {tipo:'minimo',txt:'Consumo até a taxa mínima: não consome crédito — rateio zero'+(u.saldo>0?`. Saldo parado de ${Math.round(u.saldo).toLocaleString('pt-BR')} kWh: só pode ser redistribuído se a UC for desativada`:'')};
-  if(prop===0&&cob>20)return {tipo:'excesso',txt:`Saldo excessivo (${f(cob)} meses): rateio zero; o saldo só sai pelo consumo da própria UC. Redistribuição apenas se a UC for desativada`};
-  if(prop===0)return {tipo:'sobra',txt:`Saldo de sobra (${f(cob)} meses): rateio zero até consumir o excedente`};
-  if(prop>u.atual+0.05)return {tipo:'aumento',txt:`Rateio aumentado: saldo baixo para o consumo (${f(cob)} meses hoje)`};
-  if(prop<u.atual-0.05)return {tipo:'reducao',txt:`Rateio reduzido: consome o saldo acumulado (${f(cob)} meses hoje)`};
-  return {tipo:'mantido',txt:'Mantido (ajuste fino)'};
+  // pico: mês com mais de 1,8× a mediana — distorce a média; o analista decide entre média e mediana
+  const vs=u.cons.map(v=>v??-Infinity),med=rtMediana(u.cons),mx=Math.max(...vs),k=vs.indexOf(mx);
+  const pico=med>0&&mx>1.8*med?` · pico de ${Math.round(mx).toLocaleString('pt-BR')} kWh${u.mesesLbl?` em ${u.mesesLbl[k]}`:''} (${f(mx/med)}× o consumo típico)`:'';
+  let o;
+  if(dbar<=0)o={tipo:'minimo',txt:'Consumo até a taxa mínima: não consome crédito — rateio zero'+(u.saldo>0?`. Saldo parado de ${Math.round(u.saldo).toLocaleString('pt-BR')} kWh: só pode ser redistribuído se a UC for desativada`:'')};
+  else if(prop===0&&cob>20)o={tipo:'excesso',txt:`Saldo excessivo (${f(cob)} meses): rateio zero; o saldo só sai pelo consumo da própria UC. Redistribuição apenas se a UC for desativada`};
+  else if(prop===0)o={tipo:'sobra',txt:`Saldo de sobra (${f(cob)} meses): rateio zero até consumir o excedente`};
+  else if(prop>u.atual+0.05)o={tipo:'aumento',txt:cob>0.05?`Rateio aumentado: saldo baixo para o consumo (${f(cob)} meses hoje)`:'Rateio aumentado: participação atual abaixo do consumo da UC'};
+  else if(prop<u.atual-0.05)o={tipo:'reducao',txt:cob>0.05?`Rateio reduzido: consome o saldo acumulado (${f(cob)} meses hoje)`:'Rateio reduzido: participação atual acima do consumo da UC'};
+  else o={tipo:'mantido',txt:'Mantido (ajuste fino)'};
+  o.txt+=pico;return o;
 }
 
 // ── Potência por UG (Controle de Projetos GDSun) — pesos para dividir a geração da usina entre as UGs ──
@@ -3504,7 +3514,7 @@ function rtCarregar(buf,fileName){
   const L=rtLer(wb,fileName);
   if(!L){rtErro('Não encontrei as colunas de instalação, meses de consumo, RATEIO ATUAL e SALDO FINAL.');return}
   const ufvs=[...new Set(window._PARSE.recs.map(r=>r.ufv).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
-  RT={buf,wb,fileName,L,ufvs,ufv:rtAdivinharUFV(wb,fileName,ufvs),TM:null,LAG:2,HZ:12,ugSel:undefined};
+  RT={buf,wb,fileName,L,ufvs,ufv:rtAdivinharUFV(wb,fileName,ufvs),TM:null,LAG:2,HZ:12,BASE:'media',ugSel:undefined};
   rtRender();
 }
 function rtParam(){
@@ -3512,6 +3522,7 @@ function rtParam(){
   const ugEl=document.getElementById('rtUG');if(ugEl&&RT.ugSel!==undefined)RT.ugSel=ugEl.value;
   const tm=rtNum(document.getElementById('rtTM').value),lag=rtNum(document.getElementById('rtLag').value);
   RT.TM=tm!=null&&tm>=0?tm:100;RT.LAG=lag!=null&&lag>=0&&lag<=6?Math.round(lag):2;
+  const bs=document.getElementById('rtBase');if(bs)RT.BASE=bs.value==='mediana'?'mediana':'media';
   const hz=rtNum(document.getElementById('rtHz').value);RT.HZ=hz!=null&&hz>RT.LAG?Math.min(12,Math.round(hz)):12;
   rtRender(true);
 }
@@ -3543,6 +3554,7 @@ function rtRender(manterParam){
       <label class="muted" style="display:flex;align-items:center;gap:8px" title="Parte do consumo de cada UC que não pode ser compensada (custo de disponibilidade)">Taxa mínima (kWh/UC/mês) <input id="rtTM" class="map-sel" style="width:70px" value="${RT.TM??100}" onchange="rtParam()"></label>
       <label class="muted" style="display:flex;align-items:center;gap:8px" title="Meses em que a lista atual ainda vale, até a concessionária aplicar a nova">Meses até a nova lista valer <input id="rtLag" class="map-sel" style="width:50px" value="${RT.LAG}" onchange="rtParam()"></label>
       <label class="muted" style="display:flex;align-items:center;gap:8px" title="Período em que o saldo de cada UC é diluído e no fim do qual todas ficam com o mesmo fôlego (máx. 12)">Horizonte de planejamento (meses) <input id="rtHz" class="map-sel" style="width:50px" value="${RT.HZ}" onchange="rtParam()"></label>
+      <label class="muted" style="display:flex;align-items:center;gap:8px" title="Consumo usado para dividir a geração: média dos meses da lista (padrão) ou mediana (ignora meses com pico)">Consumo de referência <select id="rtBase" class="map-sel" style="width:auto" onchange="rtParam()"><option value="media"${RT.BASE==='media'?' selected':''}>média</option><option value="mediana"${RT.BASE==='mediana'?' selected':''}>mediana</option></select></label>
       <button class="btn btn-primary" id="rtExp" onclick="rtExportar()"${RT.ufv?'':' disabled'}><i class="ti ti-download"></i> Exportar planilha com a proposta</button>
     </div>`;
   if(!RT.ufv){h+=`<p class="hint" style="margin-top:.75rem">Não identifiquei a usina pelo nome do arquivo. Escolha a usina para buscar o histórico de geração no Controle_GdE.</p></div>`;el.innerHTML=h;return}
@@ -3563,6 +3575,7 @@ function rtRender(manterParam){
   if(listaUsina&&C.saldoBase!=null&&C.saldoBase>0&&Math.abs(saldo-C.saldoBase)/C.saldoBase>0.02)avisos.push(`Saldo da lista (${f1(saldo/1000)} MWh) difere do Controle em ${rtLbl(ult)} (${f1(C.saldoBase/1000)} MWh).`);
   if(listaUsina&&C.consBase!=null&&C.consBase>0&&Math.abs(consUlt-C.consBase)/C.consBase>0.02)avisos.push(`Consumo de ${rtLbl(ult)} na lista (${f1(consUlt/1000)} MWh) difere do Controle (${f1(C.consBase/1000)} MWh) — confira se a usina está certa.`);
   if(Math.abs(somaAt-100)>0.05)avisos.push(`O rateio atual soma ${f2(somaAt)}%, não 100%.`);
+  if(L.invalidos&&L.invalidos.length)avisos.push(`${L.invalidos.length} mês(es) de consumo sem número na lista (${L.invalidos.slice(0,4).map(x=>`UC ${x.inst} em ${rtLbl(x.mes)}: "${x.valor}"`).join('; ')}${L.invalidos.length>4?'…':''}) — ficam fora da média/mediana da UC.`);
   h+=`<p class="muted" style="margin-top:.6rem;font-size:13px">${esc(C.cliente||'')} · ${esc(C.mod||'')} · créditos ${C.gc?'do próprio mês (Geração Compartilhada)':'da injeção do mês anterior (M-1)'}${RT.ugInfo&&UG.ugs.length>1?` · lista da UG ${esc(RT.ugInfo.sigla)}: ${f1(RT.peso*100)}% da geração da usina`:''}${RT.tmMedido!=null?` · consumo não compensado medido na base: ${f0(RT.tmMedido)} kWh/UC/mês`:''}</p>`;
   if(avisos.length)h+=`<div class="ck ck-warn" style="margin-top:.5rem">${avisos.map(esc).join('<br>')}</div>`;
   h+=`</div>`;
@@ -3570,6 +3583,8 @@ function rtRender(manterParam){
   // horizonte de planejamento (padrão 12 meses a partir de hoje): o saldo de cada UC é diluído nesse período,
   // em vez de a UC ficar com rateio zero até gastá-lo — assim o acúmulo não só troca de UC
   const H=Math.min(G.length,Math.max(RT.LAG+1,RT.HZ)),Gh=G.slice(0,H);RT.H=H;
+  // consumo de referência de cada UC (média ou mediana dos meses da lista) e rótulo dos meses (aviso de pico)
+  L.ucs.forEach(u=>{u.ref=RT.BASE==='mediana'?rtMediana(u.cons):rtMedia(u.cons);u.mesesLbl=L.meses.map(rtLbl)});
   const P=rtPropor(L.ucs,Gh,RT.TM,RT.LAG);RT.P=P;RT.C=C;RT.G=G;RT.Gh=Gh;
   const cen=[['Rateio atual',L.ucs.map(u=>u.atual)]];if(L.temSug)cen.push(['Rateio sugerido (planilha)',L.ucs.map(u=>u.sug||0)]);cen.push(['Proposto GDSUN',P.pcts]);
   const I=cen.map(([n,pc])=>[n,rtIndicadores(rtSimular(L.ucs,pc,Gh,RT.TM,RT.LAG),pc,RT.LAG)]);RT.I=I;
@@ -3610,7 +3625,7 @@ function rtRender(manterParam){
 function rtTabela(){
   const f1=v=>v==null?'—':v.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1}),f2=v=>v==null?'—':v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}),f0=v=>Math.round(v).toLocaleString('pt-BR');
   const fimLbl=rtLbl(rtAdd(RT.L.meses[RT.L.meses.length-1],RT.H||12));
-  const cols=[['inst','Instalação'],['d','Consumo compensável (kWh/mês)'],['saldo','Saldo hoje (kWh)'],['mesesHoje','Meses de saldo hoje'],['atual','Rateio atual (%)'],...(RT.L.temSug?[['sug','Sugerido (%)']]:[]),['prop','Proposto GDSUN (%)'],['dif','Diferença (p.p.)'],['mesesFim',`Meses de saldo em ${fimLbl}`],['obs','Observação']];
+  const cols=[['inst','Instalação'],['d',`Consumo compensável (${RT.BASE==='mediana'?'mediana':'média'}, kWh/mês)`],['saldo','Saldo hoje (kWh)'],['mesesHoje','Meses de saldo hoje'],['atual','Rateio atual (%)'],...(RT.L.temSug?[['sug','Sugerido (%)']]:[]),['prop','Proposto GDSUN (%)'],['dif','Diferença (p.p.)'],['mesesFim',`Meses de saldo em ${fimLbl}`],['obs','Observação']];
   let ls=RT.linhas.filter(l=>RT.filtro==='todos'||l.obs.tipo===RT.filtro);
   const {k,dir}=RT.ordem;ls=ls.slice().sort((a,b)=>{const x=k==='obs'?a.obs.txt:a[k],y=k==='obs'?b.obs.txt:b[k];if(x==null)return 1;if(y==null)return -1;return (x<y?-1:x>y?1:0)*dir});
   const cor=l=>({aumento:'var(--blue)',reducao:'var(--amber)',sobra:'var(--text2)',excesso:'var(--red)',minimo:'var(--text2)',mantido:'var(--text2)'})[l.obs.tipo];
@@ -3650,6 +3665,9 @@ async function rtExportar(opts={}){
     put(Ps,'B6','Taxa mínima não compensável por UC (kWh/mês)');put(Ps,'C6',RT.TM,{fill:1});
     put(Ps,'H6',RT.tmMedido!=null?`Medido no Controle_GdE: ~${Math.round(RT.tmMedido)} kWh/UC/mês sem compensação.`:'Custo de disponibilidade.',{i:true,cor:'FF595959',sz:9,wrap:true});
     put(Ps,'B7','Meses até a nova lista valer');put(Ps,'C7',RT.LAG,{fill:1});
+    put(Ps,'E6','Consumo de referência',{b:true});put(Ps,'F6',RT.BASE==='mediana'?'mediana':'média',{fill:1});
+    Ps.getCell('F6').dataValidation={type:'list',allowBlank:false,formulae:['"média,mediana"'],showErrorMessage:true,error:'Use média ou mediana.'};
+    put(Ps,'E7','média dos meses da lista ou mediana (ignora meses com pico)',{i:true,cor:'FF595959',sz:9});
     put(Ps,'B11','Horizonte de planejamento (meses, a partir de hoje)');put(Ps,'C11',RT.H,{fill:1});
     put(Ps,'H11','O saldo de cada UC é diluído nesse período (rateio menor, não zero) e no fim dele todas ficam com o mesmo fôlego. Máximo de 12 meses.',{i:true,cor:'FF595959',sz:9,wrap:true});
     const ugs=RT.UG?RT.UG.ugs:[],sel=RT.ugInfo;
@@ -3686,13 +3704,13 @@ async function rtExportar(opts={}){
     ].forEach(([t,fn,fmt],k)=>{const r=32+k;put(Ps,`B${r}`,t);RT.I.forEach(([,x],j)=>put(Ps,`${'CDE'[j]}${r}`,Math.round(fn(x)*100)/100,{fmt}))});
     // ── Cálculo do rateio: cada etapa numa coluna ──
     const R0=16,RL=R0+n-1;
-    const cabC=['Instalação','Consumo mediano (kWh)','d = consumo compensável','Saldo hoje (kWh)','Rateio atual (%)','base = saldo ao valer a nova lista − meses restantes × d'];
+    const cabC=['Instalação','Consumo de referência (kWh)','d = consumo compensável','Saldo hoje (kWh)','Rateio atual (%)','base = saldo ao valer a nova lista − meses restantes × d'];
     for(let r=1;r<=8;r++)cabC.push(`Ativa na rodada ${r}`);
     cabC.push('p_eq = rateio equalizado','p_min = mínimo p/ não zerar','extra = MAX(0; p_min − p_eq)','doador = p_eq se extra = 0','p_pré = rateio com segurança','p = p_pré ÷ Σ p_pré','Arredondado (%)','RATEIO PROPOSTO (%)');
     for(let t=1;t<=T;t++)cabC.push(`p mín. no mês ${t}`);
     const CC=k=>colL(k);
     put(Cs,'A1','Cálculo do rateio proposto — passo a passo',{b:true,sz:14});
-    const passos=['1) d = MAX(0; mediana do consumo − taxa mínima): consumo que de fato usa crédito.',
+    const passos=['1) d = MAX(0; consumo de referência − taxa mínima): consumo que de fato usa crédito. O consumo de referência é a média dos meses da lista ou a mediana (premissa F6 da aba Proposta GDSUN).',
       '2) base = saldo da UC quando a nova lista passa a valer (aba Simulação, rateio atual, mês a mês e sem ficar negativo — o que não foi compensado nesses meses já foi pago na fatura) − (horizonte − meses até valer) × d: saldo no fim do horizonte se a UC não recebesse nada da nova lista.',
       '3) Equalização no fim do horizonte: m = (Σ base + Gnova) ÷ Σ d, só com UCs ativas — o saldo de cada UC fica diluído no período (rateio menor, não zero); fica ativa a UC com m·d − base > 0. Repete por 8 rodadas até estabilizar (linha 12).',
       '4) p_eq = (m·d − base) ÷ Gnova: rateio para todas terminarem com m meses de saldo; UCs com saldo de sobra ficam com zero.',
@@ -3723,7 +3741,7 @@ async function rtExportar(opts={}){
       const r=R0+i,rr=u.linha+1;
       const set=(col,v,fmt)=>{const c=Cs.getCell(`${col}${r}`);c.value=v;if(fmt)c.numFmt=fmt};
       set('A',fx(`${RS}!A${rr}`,u.inst));
-      set('B',fx(`MEDIAN(${RS}!${cIni}${rr}:${cFim}${rr})`,P.med[i]),'#,##0');
+      set('B',fx(`IF(${PS}!$F$6="mediana",MEDIAN(${RS}!${cIni}${rr}:${cFim}${rr}),AVERAGE(${RS}!${cIni}${rr}:${cFim}${rr}))`,P.med[i]),'#,##0');
       set('C',fx(`MAX(0,B${r}-${PS}!$C$6)`,P.dbar[i]),'#,##0');
       set('D',fx(`MAX(0,${RS}!${cSal}${rr})`,Math.max(0,u.saldo)),'#,##0');
       set('E',fx(`${RS}!${cAt}${rr}${divAt===0.01?'*100':''}`,u.atual),'0.00');
